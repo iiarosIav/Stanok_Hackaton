@@ -1,4 +1,4 @@
-export type RequestStatus = 'reserved' | 'waiting';
+export type RequestStatus = 'reserved' | 'waiting' | 'cancelled';
 
 export interface MaterialQty {
   code: string;

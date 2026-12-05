@@ -20,10 +20,12 @@ import {
   X,
 } from 'lucide-react';
 import './App.css';
+import Login from './Login';
+import './DashboardUpgrade.css';
 import * as api from './api';
 import type { AppState, MaterialQty, MountRequest, StockItem } from './types';
 
-type Filter = 'all' | 'reserved' | 'waiting';
+type Filter = 'all' | 'reserved' | 'waiting' | 'cancelled';
 
 interface Redistribution {
   date: string;
@@ -169,6 +171,7 @@ const RequestsTable = ({ requests, busy, onCancel }: RequestsTableProps) => {
       all: requests.length,
       reserved: requests.filter((r) => r.status === 'reserved').length,
       waiting: requests.filter((r) => r.status === 'waiting').length,
+      cancelled: requests.filter((r) => r.status === 'cancelled').length,
     }),
     [requests],
   );
@@ -184,6 +187,7 @@ const RequestsTable = ({ requests, busy, onCancel }: RequestsTableProps) => {
     { key: 'all', label: 'Все' },
     { key: 'reserved', label: 'Обеспечены' },
     { key: 'waiting', label: 'Ожидают' },
+    { key: 'cancelled', label: 'Отменены' },
   ];
 
   return (
@@ -236,6 +240,7 @@ const RequestsTable = ({ requests, busy, onCancel }: RequestsTableProps) => {
             )}
             {visible.map((r) => {
               const waiting = r.status === 'waiting';
+              const cancelled = r.status === 'cancelled';
               const isOpen = openId === r.id;
               return (
                 <RowGroup key={r.id}>
@@ -262,6 +267,8 @@ const RequestsTable = ({ requests, busy, onCancel }: RequestsTableProps) => {
                         <span className="badge badge-waiting">
                           <Clock size={16} /> Ожидает
                         </span>
+                      ) : cancelled ? (
+                        <span className="badge badge-cancelled"><X size={16} /> Отменена</span>
                       ) : (
                         <span className="badge badge-reserved">
                           <CircleCheck size={16} /> Обеспечена
@@ -273,6 +280,8 @@ const RequestsTable = ({ requests, busy, onCancel }: RequestsTableProps) => {
                         <button className="btn btn-small btn-outline-dark" onClick={() => setOpenId(isOpen ? null : r.id)}>
                           {isOpen ? 'Скрыть' : 'Подробнее'}
                         </button>
+                      ) : cancelled ? (
+                        <span className="cancelled-action">—</span>
                       ) : (
                         <button className="btn btn-small btn-outline-danger" disabled={busy} onClick={() => onCancel(r.id)}>
                           Отменить резерв
@@ -327,9 +336,7 @@ const StockPanel = ({ stock }: { stock: StockItem[] }) => {
     <section className="card panel">
       <div className="stock-head">
         <h2 className="panel-title">Свободные остатки</h2>
-        <button className="select" type="button" aria-label="Склад">
-          Склад № 1 <ChevronDown size={16} />
-        </button>
+        <span className="select">Склад № 1</span>
       </div>
       <div className="stock-cols">
         <span>Материал</span>
@@ -377,6 +384,10 @@ const RedistributionCard = ({ info }: { info: Redistribution | null }) => {
 /* ---------- приложение ---------- */
 
 const App = () => {
+  const [user, setUser] = useState<string | null>(() => sessionStorage.getItem('reserve-demo-user'));
+  const [pendingCancel, setPendingCancel] = useState<string | null>(null);
+  const login = (name: string) => { sessionStorage.setItem('reserve-demo-user', name); setUser(name); };
+  const logout = () => { sessionStorage.removeItem('reserve-demo-user'); setUser(null); setPendingCancel(null); };
   const [data, setData] = useState<AppState | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -428,7 +439,7 @@ const App = () => {
     });
 
   const handleCancel = (id: string) => {
-    if (!window.confirm(`Отменить резерв заявки ${id}?`)) return;
+    setPendingCancel(null);
     void run(async () => {
       const prev = data;
       const next = await api.cancelReservation(id);
@@ -454,7 +465,8 @@ const App = () => {
   const reserved = requests.filter((r) => r.status === 'reserved').length;
   const waiting = requests.filter((r) => r.status === 'waiting').length;
   const freePositions = stock.filter((s) => s.free > 0).length;
-
+  const cancelled = requests.filter((r) => r.status === 'cancelled').length;
+  if (!user) return <Login onLogin={login} />;
   return (
     <div className="page">
       <header className="header">
@@ -472,9 +484,7 @@ const App = () => {
             <span className="status-dot" />
             {updatedAt ? `Обновлено в ${updatedAt.toLocaleTimeString('ru-RU')}` : 'Ожидает данные'}
           </div>
-          <div className="avatar" aria-label="Диспетчер">
-            ВД
-          </div>
+          <div className="operator"><div className="avatar" aria-hidden="true">Д</div><div><strong>{user}</strong><button className="logout" onClick={logout} disabled={busy}>Выйти</button></div></div>
         </div>
       </header>
 
@@ -492,10 +502,11 @@ const App = () => {
         <SummaryCard tone="blue" icon={<ClipboardList size={30} />} label="Всего заявок" value={requests.length} />
         <SummaryCard tone="green" icon={<CircleCheck size={30} />} label="Обеспечено" value={reserved} />
         <SummaryCard tone="orange" icon={<Clock size={30} />} label="Ожидают" value={waiting} />
+        <SummaryCard tone="violet" icon={<X size={30} />} label="Отменено" value={cancelled} />
         <SummaryCard
           tone="violet"
           icon={<Layers size={30} />}
-          label="Свободно материалов"
+          label="Свободные позиции"
           value={freePositions}
           unit={plural(freePositions, 'позиция', 'позиции', 'позиций')}
         />
@@ -505,7 +516,7 @@ const App = () => {
 
       {data ? (
         <div className="layout">
-          <RequestsTable requests={requests} busy={busy} onCancel={handleCancel} />
+          <RequestsTable requests={requests} busy={busy} onCancel={setPendingCancel} />
           <div className="side">
             <StockPanel stock={stock} />
             <RedistributionCard info={redistribution} />
@@ -525,10 +536,11 @@ const App = () => {
         </button>
         <button className="btn btn-outline" onClick={handleRefresh} disabled={busy}>
           <RefreshCw size={18} className={busy ? 'spin' : ''} />
-          Обновить распределение
+          Обновить данные
         </button>
       </div>
 
+      {pendingCancel && <div className="cancel-overlay" onClick={() => setPendingCancel(null)} onKeyDown={e => { if (e.key === 'Escape') setPendingCancel(null); }}><section className="cancel-dialog" role="dialog" aria-modal="true" aria-labelledby="cancel-title" onClick={e => e.stopPropagation()}><h2 id="cancel-title">Отменить резерв {pendingCancel}?</h2><p>Материалы вернутся на склад и будут перераспределены среди ожидающих заявок.</p><div className="cancel-buttons"><button autoFocus className="btn btn-outline" onClick={() => setPendingCancel(null)}>Назад</button><button className="btn btn-primary" onClick={() => handleCancel(pendingCancel)} disabled={busy}>Отменить резерв</button></div></section></div>}
       <footer className="footer">Резерв создаётся только на всю заявку · Приоритет 1 → 2 → 3</footer>
     </div>
   );
